@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Облік замовлень</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --border: #dde3ea;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --success: #059669;
+      --error: #dc2626;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 2rem;
+      line-height: 1.5;
+    }
+
+    h1 { margin-top: 0; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+
+    .card h2 {
+      margin: 0 0 1rem;
+      font-size: 1.1rem;
+    }
+
+    label {
+      display: block;
+      font-size: 0.875rem;
+      margin-bottom: 0.25rem;
+      color: var(--muted);
+    }
+
+    input, select, button, textarea {
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+      margin-bottom: 0.75rem;
+    }
+
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    button:hover { background: var(--accent-hover); }
+
+    .row { display: flex; gap: 0.5rem; }
+    .row > * { flex: 1; }
+
+    .message {
+      padding: 0.75rem 1rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      display: none;
+    }
+
+    .message.success { background: #d1fae5; color: var(--success); display: block; }
+    .message.error { background: #fee2e2; color: var(--error); display: block; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th { color: var(--muted); font-weight: 600; }
+
+    .item-row {
+      display: grid;
+      grid-template-columns: 2fr 1fr auto;
+      gap: 0.5rem;
+      align-items: end;
+      margin-bottom: 0.5rem;
+    }
+
+    .item-row button {
+      width: auto;
+      padding: 0.5rem 0.75rem;
+      background: #ef4444;
+      margin-bottom: 0.75rem;
+    }
+
+    .add-item {
+      width: auto;
+      background: #6b7280;
+      margin-bottom: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>Модуль обліку замовлень</h1>
+  <div id="message" class="message"></div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Новий клієнт</h2>
+      <form id="client-form">
+        <label for="client-name">Ім'я</label>
+        <input id="client-name" required placeholder="ТОВ «Приклад»">
+        <label for="client-email">Email</label>
+        <input id="client-email" type="email" placeholder="client@example.com">
+        <button type="submit">Створити клієнта</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Новий товар</h2>
+      <form id="product-form">
+        <label for="product-name">Назва</label>
+        <input id="product-name" required placeholder="Послуга консультації">
+        <label for="product-price">Ціна (грн)</label>
+        <input id="product-price" type="number" step="0.01" min="0.01" required>
+        <label for="product-description">Опис</label>
+        <textarea id="product-description" rows="2"></textarea>
+        <button type="submit">Створити товар</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Нове замовлення</h2>
+      <form id="order-form">
+        <label for="order-client">Клієнт</label>
+        <select id="order-client" required></select>
+        <label>Товари</label>
+        <div id="order-items"></div>
+        <button type="button" class="add-item" id="add-item">+ Додати товар</button>
+        <button type="submit">Створити замовлення</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Замовлення клієнта</h2>
+    <div class="row">
+      <select id="filter-client"></select>
+      <button type="button" id="load-orders">Показати замовлення</button>
+    </div>
+    <div id="orders-table"></div>
+  </section>
+
+  <script>
+    const API = '/api';
+
+    function showMessage(text, type = 'success') {
+      const el = document.getElementById('message');
+      el.textContent = text;
+      el.className = `message ${type}`;
+      setTimeout(() => { el.className = 'message'; }, 4000);
+    }
+
+    async function apiRequest(path, options = {}) {
+      const response = await fetch(`${API}${path}`, {
+        headers: { 'Content-Type': 'application/json' },
+        ...options,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = data.details?.[0]?.msg || data.error || 'Помилка запиту';
+        throw new Error(detail);
+      }
+      return data;
+    }
+
+    async function loadClients() {
+      const clients = await apiRequest('/clients');
+      for (const select of [document.getElementById('order-client'), document.getElementById('filter-client')]) {
+        const current = select.value;
+        select.innerHTML = clients.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+        if (current) select.value = current;
+      }
+      return clients;
+    }
+
+    async function loadProducts() {
+      return apiRequest('/products');
+    }
+
+    function createItemRow(products) {
+      const row = document.createElement('div');
+      row.className = 'item-row';
+      row.innerHTML = `
+        <select class="item-product" required>
+          ${products.map(p => `<option value="${p.id}">${p.name} — ${p.price} грн</option>`).join('')}
+        </select>
+        <input class="item-qty" type="number" min="1" value="1" required>
+        <button type="button">×</button>
+      `;
+      row.querySelector('button').onclick = () => row.remove();
+      return row;
+    }
+
+    async function initOrderForm() {
+      const products = await loadProducts();
+      const container = document.getElementById('order-items');
+      container.innerHTML = '';
+      container.appendChild(createItemRow(products));
+
+      document.getElementById('add-item').onclick = () => {
+        container.appendChild(createItemRow(products));
+      };
+    }
+
+    document.getElementById('client-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await apiRequest('/clients', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('client-name').value,
+            email: document.getElementById('client-email').value || null,
+          }),
+        });
+        e.target.reset();
+        await loadClients();
+        showMessage('Клієнта створено');
+      } catch (err) {
+        showMessage(err.message, 'error');
+      }
+    };
+
+    document.getElementById('product-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await apiRequest('/products', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('product-name').value,
+            price: document.getElementById('product-price').value,
+            description: document.getElementById('product-description').value || null,
+          }),
+        });
+        e.target.reset();
+        await initOrderForm();
+        showMessage('Товар створено');
+      } catch (err) {
+        showMessage(err.message, 'error');
+      }
+    };
+
+    document.getElementById('order-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const rows = document.querySelectorAll('.item-row');
+      if (!rows.length) {
+        showMessage('Додайте хоча б один товар', 'error');
+        return;
+      }
+      try {
+        const order = await apiRequest('/orders', {
+          method: 'POST',
+          body: JSON.stringify({
+            client_id: Number(document.getElementById('order-client').value),
+            items: [...rows].map(row => ({
+              product_id: Number(row.querySelector('.item-product').value),
+              quantity: Number(row.querySelector('.item-qty').value),
+            })),
+          }),
+        });
+        showMessage(`Замовлення #${order.id} створено. Сума: ${order.total_amount} грн`);
+        await loadOrders();
+      } catch (err) {
+        showMessage(err.message, 'error');
+      }
+    };
+
+    async function loadOrders() {
+      const clientId = document.getElementById('filter-client').value;
+      if (!clientId) return;
+      const orders = await apiRequest(`/clients/${clientId}/orders`);
+      const container = document.getElementById('orders-table');
+
+      if (!orders.length) {
+        container.innerHTML = '<p style="color: var(--muted)">Замовлень немає</p>';
+        return;
+      }
+
+      container.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Дата</th>
+              <th>Товари</th>
+              <th>Сума</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${orders.map(o => `
+              <tr>
+                <td>#${o.id}</td>
+                <td>${new Date(o.created_at).toLocaleString('uk-UA')}</td>
+                <td>${o.items.map(i => `${i.product_name} × ${i.quantity}`).join(', ')}</td>
+                <td><strong>${o.total_amount} грн</strong></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    document.getElementById('load-orders').onclick = loadOrders;
+
+    (async () => {
+      await loadClients();
+      await initOrderForm();
+      await loadOrders();
+    })();
+  </script>
+</body>
+</html>
